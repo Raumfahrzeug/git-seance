@@ -1,0 +1,33 @@
+{
+  "name": "git-seance",
+  "version": "1.0.0",
+  "description": "Summon the dead code haunting your git repository. 🔮",
+  "type": "module",
+  "license": "MIT",
+  "author": "git-seance",
+  "keywords": [
+    "git",
+    "cli",
+    "terminal",
+    "fun",
+    "git-history",
+    "deleted-code",
+    "halloween",
+    "ascii-art"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "seance": "./bin/seance.js",
+    "git-seance": "./bin/seance.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "seance": "node ./bin/seance.js"
+  }
+}
