@@ -1,0 +1,5 @@
+# Keep line endings consistent across platforms (Node source, Python tool, docs).
+* text=auto eol=lf
+
+# The rendered demo is opaque binary — autocrlf must never touch it.
+demo.gif binary
