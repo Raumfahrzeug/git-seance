@@ -102,3 +102,32 @@ export function readCommits({ cwd = process.cwd(), maxCommits = 2000 } = {}) {
     .filter((chunk) => chunk.length > 0)
     .map(parseChunk);
 }
+
+/**
+ * Find the commits where a string's occurrence count changed in a file —
+ * git's "pickaxe" search. Returned oldest-first, so the result reads as the
+ * life story of a line: born, edited, killed.
+ * @param {{ cwd?: string, string: string, file: string, maxCommits?: number }} opts
+ * @returns {Array<{ hash: string, author: string, email: string, date: string, subject: string }>}
+ */
+export function pickaxeCommits({ cwd = process.cwd(), string, file, maxCommits = 2000 }) {
+  if (!string) return [];
+  const format = `${RECORD_FMT}%H${FIELD_FMT}%an${FIELD_FMT}%ae${FIELD_FMT}%ad${FIELD_FMT}%s`;
+  const args = [
+    'log',
+    '--reverse',
+    '--no-merges',
+    `--max-count=${maxCommits}`,
+    '--date=iso-strict',
+    `--pretty=format:${format}`,
+    `-S${string}`,
+    '--',
+    file,
+  ];
+  const out = git(args, { cwd });
+  return out
+    .split(RECORD)
+    .filter((chunk) => chunk.length > 0)
+    .map(parseChunk)
+    .map((record) => record.commit);
+}

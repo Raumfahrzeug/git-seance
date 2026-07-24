@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { collectGhosts, summon, search, obituary } from '../src/index.js';
+import { collectGhosts, summon, search, obituary, biography, chooseAnchor } from '../src/index.js';
 
 const IDENTITY = ['-c', 'user.name=Gravekeeper', '-c', 'user.email=gravekeeper@seance.test'];
 
@@ -26,6 +26,21 @@ function withTempRepo(fn) {
 function commit(dir, message) {
   git(dir, 'add', '-A');
   git(dir, ...IDENTITY, 'commit', '--quiet', '-m', message);
+}
+
+/** Commit with a forged author/committer date, so lifespans are testable. */
+function commitAt(dir, message, isoDate, author = 'Gravekeeper') {
+  git(dir, 'add', '-A');
+  execFileSync(
+    'git',
+    ['-c', `user.name=${author}`, '-c', 'user.email=gravekeeper@seance.test', 'commit', '--quiet', '-m', message],
+    {
+      cwd: dir,
+      encoding: 'utf8',
+      windowsHide: true,
+      env: { ...process.env, GIT_AUTHOR_DATE: isoDate, GIT_COMMITTER_DATE: isoDate },
+    },
+  );
 }
 
 /** Build a repo with a known deletion, then exercise the whole pipeline. */
@@ -107,4 +122,35 @@ test('collectGhosts throws a friendly error outside a repo', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+test('chooseAnchor prefers a long identifier-starting line', () => {
+  const anchor = chooseAnchor(['function a() {', '  const MAGIC_BEAN = 1;', '  return MAGIC_BEAN;', '}']);
+  assert.equal(anchor, 'const MAGIC_BEAN = 1;');
+});
+
+test('biography traces a full life: born, lived, died', () => {
+  withTempRepo((dir) => {
+    writeFileSync(join(dir, 'a.js'), ['function a() {', '  const MAGIC_BEAN = 1;', '  return MAGIC_BEAN;', '}', ''].join('\n'));
+    commitAt(dir, 'add a()', '2025-01-01T10:00:00+00:00', 'Alice');
+
+    writeFileSync(join(dir, 'a.js'), ['function a() {', '  const MAGIC_BEAN = 1;', '  const MAGIC_BEAN = 1;', '  return MAGIC_BEAN;', '}', ''].join('\n'));
+    commitAt(dir, 'duplicate bean', '2025-06-01T10:00:00+00:00', 'Bob');
+
+    rmSync(join(dir, 'a.js'));
+    commitAt(dir, 'remove a()', '2026-01-01T10:00:00+00:00', 'Carol');
+
+    const bio = biography({ cwd: dir, query: 'MAGIC_BEAN' });
+    assert.ok(bio, 'expected a biography');
+    assert.equal(bio.anchor, 'const MAGIC_BEAN = 1;');
+    assert.ok(bio.born, 'expected a birth commit');
+    assert.equal(bio.born.subject, 'add a()');
+    assert.equal(bio.born.author, 'Alice');
+    assert.equal(bio.events.length, 1);
+    assert.equal(bio.events[0].subject, 'duplicate bean');
+    assert.equal(bio.events[0].author, 'Bob');
+    assert.equal(bio.death.subject, 'remove a()');
+    assert.equal(bio.death.author, 'Carol');
+    assert.equal(bio.lifespanDays, 365);
+  });
 });

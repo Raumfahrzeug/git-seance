@@ -1,6 +1,6 @@
 // Public API: summon, list, search, and the obituary.
 
-import { isRepo, readCommits, repoRoot } from './git.js';
+import { isRepo, readCommits, repoRoot, pickaxeCommits } from './git.js';
 import { parseDeletedBlocks } from './diff.js';
 import { makeGhost } from './ghost.js';
 
@@ -57,6 +57,60 @@ export function search({ query, limit = 25, ...rest }) {
   return ghosts
     .filter((g) => g.code.toLowerCase().includes(q) || g.file.toLowerCase().includes(q))
     .slice(0, limit);
+}
+
+/**
+ * Choose a distinctive anchor line from a deleted block to trace with the
+ * pickaxe. Prefers longer lines that begin with an identifier character so
+ * the value is safe to pass to `git log -S`.
+ * @param {string[]} lines
+ * @returns {string | null}
+ */
+export function chooseAnchor(lines) {
+  const candidates = lines.map((l) => l.trim()).filter((l) => l.length >= 4);
+  const identifiers = candidates.filter((l) => /^[A-Za-z_$]/.test(l));
+  const safe = identifiers.length > 0 ? identifiers : candidates.filter((l) => !l.startsWith('-'));
+  const pool = safe.length > 0 ? safe : candidates;
+  if (pool.length === 0) return null;
+  return [...pool].sort((a, b) => b.length - a.length)[0];
+}
+
+const MS_PER_DAY = 86400000;
+
+/**
+ * Reconstruct the full life of a ghost: birth, the commits that touched it,
+ * and its death. Uses a representative anchor line and git's pickaxe search.
+ * @param {{ query?: string, rng?: () => number, cwd?: string, maxCommits?: number, minLines?: number }} [opts]
+ * @returns {{ ghost: object, anchor: string|null, born: object|null, events: object[], death: object, lifespanDays: number|null } | null}
+ */
+export function biography({ query, rng = Math.random, cwd = process.cwd(), maxCommits = 2000, minLines } = {}) {
+  const ghost = query
+    ? search({ cwd, maxCommits, query, limit: 1 })[0] ?? null
+    : summon({ cwd, rng, maxCommits, minLines: minLines ?? 2 });
+  if (!ghost) return null;
+
+  const anchor = chooseAnchor(ghost.lines);
+  let life = [];
+  if (anchor) {
+    try {
+      life = pickaxeCommits({ cwd, string: anchor, file: ghost.file, maxCommits });
+    } catch {
+      life = [];
+    }
+  }
+
+  const death = ghost.killedBy;
+  const born = life.length > 0 ? life[0] : null;
+  const events = life.filter((commit, i) => i > 0 && commit.hash !== death.hash);
+
+  const bornTime = born ? Date.parse(born.date) : Number.NaN;
+  const deathTime = Date.parse(death.date);
+  const lifespanDays =
+    born && Number.isFinite(bornTime) && Number.isFinite(deathTime)
+      ? Math.round((deathTime - bornTime) / MS_PER_DAY)
+      : null;
+
+  return { ghost, anchor, born, events, death, lifespanDays };
 }
 
 /** Count occurrences of each value. @param {string[]} values */

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // git-séance — summon the dead code haunting your repository.
 
-import { summon, search, obituary, collectGhosts } from '../src/index.js';
-import { ceremony, renderGhostList, renderObituary } from '../src/render.js';
+import { summon, search, obituary, collectGhosts, biography } from '../src/index.js';
+import { ceremony, renderGhostList, renderObituary, renderBiography, renderCast } from '../src/render.js';
 import { createStyles } from '../src/ansi.js';
 import { seededRng } from '../src/text.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -25,13 +25,16 @@ const HELP = `
     summon            Same as above — raise one restless spirit
     list, ls          List every ghost found in history
     search <query>    Find ghosts whose code or path matches <query>
+    blame [query]     Trace a ghost's whole life — born, lived, died
     obituary          Graveyard statistics: haunted files, grim reapers
+    record [query]    Record the ceremony to an asciinema .cast file
 
   ${'OPTIONS'}
     -n, --limit <n>        Max ghosts to show for list/search  (default 40)
         --max-commits <n>  How far back to dig                 (default 2000)
         --min-lines <n>    Smallest deletion worth summoning   (default 2)
         --seed <n>         Deterministic RNG seed (reproducible séances)
+        --out <file>       Output file for \`record\`            (default seance.cast)
         --no-color         Disable ANSI colors
         --no-animate       Skip the ceremony animation (--plain)
     -h, --help             Show this help
@@ -40,9 +43,9 @@ const HELP = `
   ${'EXAMPLES'}
     seance                       # who died here?
     seance search "TODO"         # find the ghosts of unfinished work
+    seance blame "localStorage"  # how did this code live and die?
     seance obituary              # tally the bodies
-    seance list --limit 10       # a quick roll call of the dead
-    seance --seed 666            # a reproducible haunting
+    seance record --seed 666     # cut a reproducible asciinema demo
 `;
 
 const SHORT = { n: 'limit', h: 'help', v: 'version' };
@@ -177,6 +180,34 @@ export async function main(argv, { stream = process.stdout } = {}) {
         return 0;
       }
       write(renderObituary(stats, styles) + '\n');
+      return 0;
+    }
+
+    case 'blame': {
+      const query = positionals.slice(1).join(' ') || undefined;
+      const bio = biography({ ...common, query, rng });
+      if (!bio) {
+        write(styles.dim('  The graveyard is silent. No ghosts here… yet.\n'));
+        return 0;
+      }
+      write(renderBiography(bio, styles) + '\n');
+      return 0;
+    }
+
+    case 'record': {
+      const query = positionals.slice(1).join(' ') || undefined;
+      const ghost = query
+        ? search({ ...common, query, limit: 1 })[0]
+        : summon({ ...common, rng, minLines: toInt(options['min-lines'], 2) });
+      if (!ghost) {
+        stream.write('  Nothing to record — the graveyard is silent.\n');
+        return 1;
+      }
+      const outFile = typeof options.out === 'string' && options.out ? options.out : 'seance.cast';
+      const cast = renderCast(ghost, { rng });
+      writeFileSync(outFile, cast, 'utf8');
+      write(`  ${styles.magenta('✦')} Séance recorded to ${styles.cyan(outFile)}\n`);
+      write(styles.dim(`  Play it with: asciinema play ${outFile}\n`));
       return 0;
     }
 
